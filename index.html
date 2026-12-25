@@ -2,6 +2,13 @@
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>우리끼리 홀덤</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#2f0a18">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="우리끼리 홀덤">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta property="og:title" content="우리끼리 홀덤">
@@ -46,6 +53,9 @@ input,select{font:16px "Noto Sans KR",sans-serif;min-height:48px;width:100%;bord
 <button id="bWatch" hidden>구경만 하기</button>
 <p id="onMsg" role="status"></p>
 <button id="bLo">폰 하나로 치기</button>
+<button id="bMine" hidden>내 테이블 따로 열기</button>
+<button id="bInst" hidden>홈 화면에 앱 설치</button>
+<p id="instHint" hidden></p>
 </div>
 </main>
 
@@ -233,7 +243,11 @@ const LIBS=['https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js','https://cdn.jsdeli
 const ls={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 const enc=new TextEncoder(),dec=new TextDecoder(),rid=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
 let own=ls.get('holdem.own'),code=location.hash.slice(1);
-if(!/^[\w-]{20,40}$/.test(code)){if(!own){own=rid();ls.set('holdem.own',own)}code=own;history.replaceState(null,'','#'+code)}
+const good=c=>/^[\w-]{20,40}$/.test(c||'');
+if(!good(code)){ // 아이콘으로 열면 마지막 테이블로, 처음이면 내 테이블로
+  code=ls.get('holdem.last');if(!good(code)){if(!own){own=rid();ls.set('holdem.own',own)}code=own}
+  history.replaceState(null,'','#'+code)}
+ls.set('holdem.last',code);
 addEventListener('hashchange',()=>location.reload());
 const OWNER=code===own,ME=rid(),P=new Map(),onP=new Set(),docs=new Map(),subs=new Map(),clients=[];
 let key,topic,pres={},n=Date.now(),list=[];
@@ -279,6 +293,16 @@ const db={doc:k=>({
 const room={peers:()=>list,presence:async p=>{pres={...pres,...p};peersNow();soon()},emit:async()=>{},on:()=>()=>{},onPeers:f=>{onP.add(f);f({peers:list})}};
 const user={id:async()=>OWNER?'boss':null,isOwner:async()=>OWNER};
 window.claude={use:async x=>{if(x==='user')return user;try{await net}catch{return null}return{db,room}[x]||null}};
+// 홈 화면 설치
+const alone=matchMedia('(display-mode: standalone)').matches||navigator.standalone,ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
+if(ios)document.querySelector('link[rel=manifest]')?.remove(); // 아이폰은 지금 주소(초대 코드 포함)를 그대로 저장하게 한다
+if('serviceWorker'in navigator&&/^http/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
+let ip=null;const bi=document.getElementById('bInst');
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ip=e;bi.hidden=false});
+addEventListener('appinstalled',()=>{bi.hidden=true});
+bi.onclick=async()=>{if(!ip)return;const e=ip;ip=null;bi.hidden=true;e.prompt();try{await e.userChoice}catch{}};
+if(ios&&!alone){const h=document.getElementById('instHint');h.hidden=false;h.textContent=OWNER?'아이폰에서 방장을 할 때는 홈 화면 앱 말고 이 브라우저로 여세요.':'사파리 공유 버튼에서 "홈 화면에 추가"를 누르면 앱처럼 열려요.'}
+const bm=document.getElementById('bMine');bm.hidden=OWNER;bm.onclick=()=>{if(!own){own=rid();ls.set('holdem.own',own)}location.hash=own};
 const link=()=>location.href.split('#')[0]+'#'+code;
 document.addEventListener('click',async e=>{if(!e.target.closest('.inv'))return;const u=link(),b=e.target.closest('.inv');
   if(!/^https?:/.test(u)){b.textContent='웹에 올린 뒤에 초대할 수 있어요';return}
